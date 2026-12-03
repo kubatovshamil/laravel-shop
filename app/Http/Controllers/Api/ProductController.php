@@ -5,36 +5,54 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
+use App\Services\CatalogCache;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class ProductController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function __construct(private readonly CatalogCache $cache) {}
+
+    public function index(Request $request): JsonResponse
     {
         $sort = $request->string('sort', 'newest')->toString();
         $perPage = min(max($request->integer('per_page', 12), 1), 50);
+        $query = $request->string('q')->toString();
+        $category = $request->string('category')->toString();
+        $page = $request->integer('page', 1);
 
-        $products = Product::query()
-            ->active()
-            ->with('category')
-            ->search($request->string('q')->toString())
-            ->when(
-                $request->filled('category'),
-                fn (Builder $query) => $query->whereHas(
-                    'category',
-                    fn (Builder $category) => $category->where('slug', $request->string('category')),
-                ),
-            )
-            ->when($sort === 'price_asc', fn (Builder $query) => $query->orderBy('price_cents'))
-            ->when($sort === 'price_desc', fn (Builder $query) => $query->orderByDesc('price_cents'))
-            ->when($sort === 'name', fn (Builder $query) => $query->orderBy('name'))
-            ->when($sort === 'newest', fn (Builder $query) => $query->latest())
-            ->paginate($perPage)
-            ->withQueryString();
+        $fingerprint = md5((string) json_encode([
+            'q' => $query,
+            'category' => $category,
+            'sort' => $sort,
+            'per_page' => $perPage,
+            'page' => $page,
+        ]));
 
-        return ProductResource::collection($products);
+        $payload = $this->cache->rememberApi($fingerprint, function () use ($query, $category, $sort, $perPage) {
+            $products = Product::query()
+                ->active()
+                ->with('category')
+                ->search($query)
+                ->when(
+                    $category !== '',
+                    fn (Builder $builder) => $builder->whereHas(
+                        'category',
+                        fn (Builder $categoryQuery) => $categoryQuery->where('slug', $category),
+                    ),
+                )
+                ->when($sort === 'price_asc', fn (Builder $builder) => $builder->orderBy('price_cents'))
+                ->when($sort === 'price_desc', fn (Builder $builder) => $builder->orderByDesc('price_cents'))
+                ->when($sort === 'name', fn (Builder $builder) => $builder->orderBy('name'))
+                ->when($sort === 'newest', fn (Builder $builder) => $builder->latest())
+                ->paginate($perPage)
+                ->withQueryString();
+
+            return ProductResource::collection($products)->response()->getData(true);
+        });
+
+        return response()->json($payload);
     }
 
     public function show(Product $product): ProductResource

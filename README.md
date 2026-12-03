@@ -4,7 +4,7 @@
 
 Учебный, но доведённый до конца проект интернет-магазина: каталог с фильтрами, корзина для гостей и авторизованных пользователей, оформление заказа, админка и публичный JSON API. Сделан как портфолио для показа кода на GitHub.
 
-**Стек:** PHP 8.4+, Laravel 13, Blade, SQLite (легко переключается на PostgreSQL/MySQL), Eloquent, очереди, PHPUnit, Docker, GitHub Actions.
+**Стек:** PHP 8.4+, Laravel 13, Blade, SQLite (легко переключается на PostgreSQL/MySQL), Eloquent, Redis-кэш, очереди, PHPUnit, Docker, GitHub Actions.
 
 <p align="center">
   <img src="docs/screenshots/home.png" alt="Главная страница магазина" width="900">
@@ -23,8 +23,9 @@
 - **Конечный автомат статусов:** переходы заказа описаны в enum и проверяются на сервере.
 - **Гостевая корзина:** живёт в БД и привязывается к сессии, а после входа переносится в аккаунт.
 - **Права доступа:** middleware для админки, отдельная проверка владельца заказа.
-- **Тесты:** 40 тестов — сценарии корзины, оформления, авторизации, админки и API.
+- **Тесты:** 41 тест — сценарии корзины, оформления, авторизации, админки, API и кэша.
 - **API:** публичные эндпоинты каталога с пагинацией, фильтрами и rate limiting.
+- **Redis-кэш:** главная страница и выдача API кэшируются, а изменения товаров/категорий инвалидируют кэш.
 
 ## Функциональность
 
@@ -66,6 +67,7 @@
 | `app/Events/OrderPlaced.php` + `app/Listeners/SendOrderConfirmation.php` | Событие → очередь → письмо |
 | `app/Http/Requests/Admin/StoreProductRequest.php` | Валидация и нормализация данных формы |
 | `app/Http/Controllers/Admin/OrderController.php` | Проверка перехода статуса на сервере |
+| `app/Services/CatalogCache.php` | Redis-кэш главной и API, версионная инвалидация |
 | `app/Http/Resources/ProductResource.php` | Контракт JSON API |
 | `tests/Feature/CheckoutTest.php` | Ключевой сценарий: заказ, остатки, письмо |
 | `tests/Feature/AuthTest.php` | Слияние гостевой корзины после логина |
@@ -106,23 +108,32 @@ php artisan queue:work
 docker compose up --build
 ```
 
-Магазин будет доступен на `http://localhost:8080`, база — в named volume. Миграции и сиды выполняются автоматически при старте.
+Магазин будет доступен на `http://localhost:8082`, база — в named volume, кэш — в Redis. Миграции и сиды выполняются автоматически при старте.
 
-Очередь в контейнере запускается отдельно:
+Очередь и Redis в контейнере:
 
 ```bash
 docker compose exec app php artisan queue:work
+docker compose exec redis redis-cli
 ```
 
 ## Тесты и качество кода
 
 ```bash
-php artisan test          # 40 тестов
+php artisan test          # 41 тест
 vendor/bin/pint --test    # стиль кода (Laravel Pint)
 vendor/bin/pint           # автоисправление
 ```
 
 CI на GitHub Actions прогоняет тесты и проверку стиля на каждый push и pull request.
+
+## Кэширование
+
+- В Docker `CACHE_STORE=redis`; локально по умолчанию используется database-кэш, чтобы запуск был без зависимостей.
+- Главная страница кэшируется на 30 минут (`catalog.home.v1`).
+- Выдача API кэшируется на минуту с ключом, включающим версию каталога и все фильтры.
+- Создание, изменение или удаление товара/категории сбрасывает главную и увеличивает версию API-кэша.
+- Тест `tests/Feature/CacheTest.php` проверяет прогрев и инвалидацию.
 
 ## API
 

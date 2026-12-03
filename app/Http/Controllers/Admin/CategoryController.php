@@ -5,12 +5,15 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\CategoryRequest;
 use App\Models\Category;
+use App\Services\CatalogCache;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Str;
 
 class CategoryController extends Controller
 {
+    public function __construct(private readonly CatalogCache $cache) {}
+
     public function index(): View
     {
         return view('admin.categories.index', [
@@ -27,6 +30,7 @@ class CategoryController extends Controller
         $data['slug'] = $this->resolveSlug(($data['slug'] ?? null) ?: $data['name']);
 
         Category::query()->create($data);
+        $this->cache->forgetCatalog();
 
         return back()->with('status', 'Категория создана.');
     }
@@ -37,6 +41,7 @@ class CategoryController extends Controller
         $data['slug'] = $this->resolveSlug(($data['slug'] ?? null) ?: $category->slug, $category);
 
         $category->update($data);
+        $this->cache->forgetCatalog();
 
         return back()->with('status', 'Категория обновлена.');
     }
@@ -44,6 +49,7 @@ class CategoryController extends Controller
     public function destroy(Category $category): RedirectResponse
     {
         $category->delete();
+        $this->cache->forgetCatalog();
 
         return back()->with('status', 'Категория удалена, товары остались без категории.');
     }

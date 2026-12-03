@@ -5,5 +5,6 @@ mkdir -p database storage/framework/cache storage/framework/sessions storage/fra
 touch database/database.sqlite
 
 php artisan migrate --force --seed
+php artisan cache:clear
 
 exec "$@"

@@ -7,6 +7,7 @@ use App\Http\Requests\Admin\StoreProductRequest;
 use App\Http\Requests\Admin\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\CatalogCache;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,6 +15,8 @@ use Illuminate\Support\Str;
 
 class ProductController extends Controller
 {
+    public function __construct(private readonly CatalogCache $cache) {}
+
     public function index(Request $request): View
     {
         $products = Product::query()
@@ -52,6 +55,7 @@ class ProductController extends Controller
         $data['slug'] = $this->resolveSlug(($data['slug'] ?? null) ?: $data['name']);
 
         Product::query()->create($data);
+        $this->cache->forgetCatalog();
 
         return redirect()
             ->route('admin.products.index')
@@ -77,6 +81,7 @@ class ProductController extends Controller
         );
 
         $product->update($data);
+        $this->cache->forgetCatalog();
 
         return redirect()
             ->route('admin.products.index')
@@ -86,6 +91,7 @@ class ProductController extends Controller
     public function destroy(Product $product): RedirectResponse
     {
         $product->delete();
+        $this->cache->forgetCatalog();
 
         return redirect()
             ->route('admin.products.index')
