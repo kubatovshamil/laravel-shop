@@ -1,5 +1,7 @@
 # Ларек — интернет-магазин на Laravel
 
+[![Tests](https://github.com/kubatovshamil/laravel-shop/actions/workflows/tests.yml/badge.svg)](https://github.com/kubatovshamil/laravel-shop/actions/workflows/tests.yml)
+
 Учебный, но доведённый до конца проект интернет-магазина: каталог с фильтрами, корзина для гостей и авторизованных пользователей, оформление заказа, админка и публичный JSON API. Сделан как портфолио для показа кода на GitHub.
 
 **Стек:** PHP 8.4+, Laravel 13, Blade, SQLite (легко переключается на PostgreSQL/MySQL), Eloquent, очереди, PHPUnit, Docker, GitHub Actions.
