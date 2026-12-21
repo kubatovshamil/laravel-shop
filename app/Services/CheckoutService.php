@@ -19,7 +19,7 @@ class CheckoutService
     public function placeOrder(Cart $cart, array $data): Order
     {
         $order = DB::transaction(function () use ($cart, $data) {
-            $items = $cart->items()->with('product')->get();
+            $items = $cart->items()->orderBy('product_id')->lockForUpdate()->get();
 
             if ($items->isEmpty()) {
                 throw ValidationException::withMessages([
@@ -27,13 +27,19 @@ class CheckoutService
                 ]);
             }
 
+            // Корзины с общими товарами должны запрашивать блокировки в одном порядке.
+            $products = Product::query()
+                ->whereKey($items->pluck('product_id')->all())
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
             $totalCents = 0;
             $preparedItems = [];
 
             foreach ($items as $item) {
-                $product = Product::query()
-                    ->lockForUpdate()
-                    ->find($item->product_id);
+                $product = $products->get($item->product_id);
 
                 if ($product === null || ! $product->is_active) {
                     throw ValidationException::withMessages([
@@ -72,7 +78,7 @@ class CheckoutService
             ]);
 
             $order->items()->createMany($preparedItems);
-            $cart->items()->delete();
+            $cart->items()->whereKey($items->modelKeys())->delete();
 
             return $order;
         });

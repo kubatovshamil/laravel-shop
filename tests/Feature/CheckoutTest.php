@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
@@ -58,6 +59,62 @@ class CheckoutTest extends TestCase
             ->assertOk()
             ->assertSee($order->number)
             ->assertSee('Иван Петров');
+    }
+
+    public function test_checkout_reads_all_products_in_one_query(): void
+    {
+        Mail::fake();
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $products = Product::factory()->count(3)->create([
+            'stock' => 5, 'price_cents' => 1500, 'is_active' => true,
+        ]);
+        foreach ($products as $product) {
+            $this->post(route('cart.store', $product), ['quantity' => 2])->assertSessionHasNoErrors();
+        }
+
+        $products->first()->update(['price_cents' => 2000]);
+        $table = DB::connection()->getQueryGrammar()->wrapTable('products');
+        DB::enableQueryLog();
+        $this->post(route('checkout.store'), [
+            'customer_name' => $user->name,
+            'customer_email' => $user->email,
+            'shipping_address' => 'Москва, ул. Ленина, 1',
+        ])->assertRedirect(route('checkout.success'));
+        DB::disableQueryLog();
+
+        $reads = array_filter(DB::getQueryLog(), fn (array $entry) => str_contains($entry['query'], "from $table"));
+        $this->assertCount(1, $reads);
+        $this->assertSame(10000, Order::query()->sole()->total_cents);
+        $this->assertDatabaseCount('order_items', 3);
+        foreach ($products as $product) {
+            $this->assertSame(3, $product->fresh()->stock);
+        }
+    }
+
+    public function test_shortage_on_second_item_rolls_back_the_whole_order(): void
+    {
+        Mail::fake();
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $first = Product::factory()->create(['stock' => 5, 'is_active' => true]);
+        $last = Product::factory()->create(['stock' => 2, 'is_active' => true]);
+        $this->post(route('cart.store', $first), ['quantity' => 2])->assertSessionHasNoErrors();
+        $this->post(route('cart.store', $last), ['quantity' => 2])->assertSessionHasNoErrors();
+        $last->update(['stock' => 1]);
+
+        $this->post(route('checkout.store'), [
+            'customer_name' => $user->name,
+            'customer_email' => $user->email,
+            'shipping_address' => 'Москва, ул. Ленина, 1',
+        ])->assertSessionHasErrors('cart');
+
+        $this->assertSame(5, $first->fresh()->stock);
+        $this->assertSame(1, $last->fresh()->stock);
+        $this->assertDatabaseCount('cart_items', 2);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('order_items', 0);
+        Mail::assertNothingSent();
     }
 
     public function test_checkout_fails_when_stock_is_not_enough(): void
